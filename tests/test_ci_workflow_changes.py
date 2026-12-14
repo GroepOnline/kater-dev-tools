@@ -219,6 +219,16 @@ def test_coverage_job_installs_playwright_chromium() -> None:
     assert "uv run playwright install chromium" in block
 
 
+def test_coverage_job_budget_and_xml_path_match_the_measured_suite() -> None:
+    block = _job_block(CI.read_text(encoding="utf-8"), "coverage", "gate")
+    # The exact PR #169 coverage run needed 14:51 for tests after roughly 17s
+    # of setup; a 15 minute job timed out after the suite passed and before the
+    # artifact upload. Twenty minutes keeps headroom without hiding a failure.
+    assert "timeout-minutes: 20" in block
+    assert "--cov-report=xml:coverage.xml" in block
+    assert "--cov-report=xml::coverage.xml" not in block
+
+
 def test_release_workflow_bumps_checkout_action() -> None:
     text = RELEASE.read_text(encoding="utf-8")
     # v7, pinned by commit SHA rather than by a mutable tag.

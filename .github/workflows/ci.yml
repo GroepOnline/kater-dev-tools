@@ -438,7 +438,7 @@ jobs:
   coverage:
     needs: [validate]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -457,7 +457,7 @@ jobs:
           uv run pytest \
             --ignore=tests/test_computer_acceptance_e2e.py \
             --cov-fail-under=25 \
-            --cov-report=xml::coverage.xml \
+            --cov-report=xml:coverage.xml \
             --cov-report=term-missing:skip-covered
       - name: Upload coverage XML
         if: always()

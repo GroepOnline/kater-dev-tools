@@ -7,7 +7,10 @@ only run inside GitHub Actions.
 """
 
 import re
+import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github/workflows"
@@ -25,8 +28,8 @@ HOSTED_RUNNER = re.compile(
 UBUNTU_LATEST = "runs-on: ubuntu-latest"
 FLEET_PR_OR_HEAVY = (
     "runs-on: ${{ github.event_name == 'pull_request' && "
-    "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"pr-isolated\"]') || "
-    "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"heavy\"]') }}"
+    'fromJSON(\'["self-hosted","Linux","X64","pr-isolated"]\') || '
+    'fromJSON(\'["self-hosted","Linux","X64","heavy"]\') }}'
 )
 FLEET_HEAVY = "runs-on: [self-hosted, Linux, X64, heavy]"
 COMPANY_CONTROL = "runs-on: [self-hosted, Linux, X64, company-control]"
@@ -49,9 +52,7 @@ def _job_block(text: str, job: str, next_job: str) -> str:
 
 
 HOSTED_CONCURRENCY_CANCEL = (
-    "concurrency:\n"
-    "  group: ${{ github.workflow }}-${{ github.ref }}\n"
-    "  cancel-in-progress: true"
+    "concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: true"
 )
 
 
@@ -157,7 +158,7 @@ def test_no_org_leak_runs_on_stacked_feature_base_prs() -> None:
     assert "github.event.pull_request.base.sha" in text
     assert "path: .ci-trusted-scanner" in text
     assert "path: ${{ runner.temp }}/trusted-scanner" not in text
-    assert '${RUNNER_TEMP}/no_org_leak.py' in text
+    assert "${RUNNER_TEMP}/no_org_leak.py" in text
     assert "uv run --no-project python" in text
     assert "rm -rf .ci-trusted-scanner" in text
 
@@ -204,8 +205,7 @@ def test_computer_acceptance_explains_skipped_fork_runs() -> None:
 def test_security_pr_dependency_review_is_fork_guarded() -> None:
     block = _job_block(CI.read_text(encoding="utf-8"), "security-pr", "coverage")
     assert (
-        "if: github.event.repository.fork != true && github.event_name == 'pull_request'"
-        in block
+        "if: github.event.repository.fork != true && github.event_name == 'pull_request'" in block
     )
     assert "Dependency review" in block
 
@@ -248,6 +248,7 @@ def test_pyproject_pins_newer_uv_build_range() -> None:
     assert "0.11.32" not in text
     assert "0.12.2" not in text
 
+
 def test_ci_builds_committed_studio_assets() -> None:
     text = CI.read_text(encoding="utf-8")
     validate = _job_block(text, "validate", "lint-type")
@@ -265,6 +266,7 @@ def test_package_job_requires_studio_runtime_assets() -> None:
     ):
         assert asset in block
 
+
 def test_e2e_smoke_covers_both_studio_and_dashboard() -> None:
     text = E2E_MCP.read_text(encoding="utf-8")
     assert '"/dashboard"' in text
@@ -277,3 +279,72 @@ def test_package_smoke_reads_studio_from_installed_wheel() -> None:
     block = _job_block(CI.read_text(encoding="utf-8"), "package", "security-pr")
     assert "read_studio_resource" in block
     assert "index.html" in block
+
+
+def _ci_job(job: str) -> dict:
+    import yaml
+
+    return yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"][job]
+
+
+def _job_step(job: dict, name: str) -> dict:
+    return next(step for step in job["steps"] if step.get("name") == name)
+
+
+def _run_shell(script: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    import os
+
+    merged = {"PATH": os.environ.get("PATH", ""), **env}
+    return subprocess.run(
+        ["bash", "-c", script],
+        env=merged,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+
+
+def test_gate_rereads_live_pr_head_before_dependency_evidence() -> None:
+    workflow_text = CI.read_text(encoding="utf-8")
+    assert "permissions:\n  contents: read\n  pull-requests: read\n" not in workflow_text
+    gate = _ci_job("gate")
+    assert gate["permissions"] == {"contents": "read", "pull-requests": "read"}
+    assert gate["if"] == "always()"
+    assert [step.get("name") for step in gate["steps"]] == [
+        "Resolve live PR state",
+        "Reject inactive or superseded PR heads before dependency evidence",
+        "Aggregate required checks",
+    ]
+    resolve = _job_step(gate, "Resolve live PR state")
+    assert resolve["if"] == "github.event_name == 'pull_request'"
+    assert resolve["shell"] == "bash"
+    assert "api.github.com/repos/${REPO}/pulls/${PR_NUMBER}" in resolve["run"]
+    assert "--max-time 10" in resolve["run"]
+    assert "--retry-all-errors" in resolve["run"]
+    assert "--config <(printf" in resolve["run"]
+    assert '-H "Authorization: Bearer' not in resolve["run"]
+    assert "-L" not in resolve["run"]
+    aggregate = _job_step(gate, "Aggregate required checks")
+    assert aggregate["if"] == (
+        "github.event_name != 'pull_request' || steps.pr_state.outputs.admission != 'inactive'"
+    )
+
+
+@pytest.mark.parametrize(
+    ("values", "allowed"),
+    [
+        ({"ADMISSION": "true", "LIVE_HEAD": "a" * 40, "TRIGGERED_HEAD": "a" * 40}, True),
+        ({"ADMISSION": "inactive", "LIVE_HEAD": "a" * 40, "TRIGGERED_HEAD": "a" * 40}, True),
+        ({"ADMISSION": "error", "LIVE_HEAD": "a" * 40, "TRIGGERED_HEAD": "a" * 40}, False),
+        ({"ADMISSION": "superseded", "LIVE_HEAD": "b" * 40, "TRIGGERED_HEAD": "a" * 40}, False),
+        ({"ADMISSION": "true", "LIVE_HEAD": "b" * 40, "TRIGGERED_HEAD": "a" * 40}, False),
+        ({"ADMISSION": "true", "LIVE_HEAD": "", "TRIGGERED_HEAD": "a" * 40}, False),
+        ({"ADMISSION": "true", "LIVE_HEAD": "a" * 40, "TRIGGERED_HEAD": ""}, False),
+        ({"ADMISSION": "failure", "LIVE_HEAD": "a" * 40, "TRIGGERED_HEAD": "a" * 40}, False),
+    ],
+)
+def test_gate_rejects_unknown_or_superseded_pr_heads(values: dict[str, str], allowed: bool) -> None:
+    gate = _ci_job("gate")
+    reject = _job_step(gate, "Reject inactive or superseded PR heads before dependency evidence")
+    result = _run_shell(reject["run"], {"EVENT_NAME": "pull_request", **values})
+    assert (result.returncode == 0) is allowed

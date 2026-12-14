@@ -3,6 +3,10 @@
 
 language: en-US
 
+tone_instructions: |
+  kater-dev-tools is the operator MCP gateway for company-control. Focus on
+  secrets, profile isolation, and auth. Do not block on naming.
+
 reviews:
   profile: chill
   request_changes_workflow: false
@@ -26,9 +30,5 @@ reviews:
       instructions: >-
         Security boundary. Flag new secrets, permission escalation, and mutable
         third-party action refs.
-  instructions: |
-    kater-dev-tools is the operator MCP gateway for company-control. Focus on
-    secrets, profile isolation, and auth. Do not block on naming.
-
 chat:
   auto_reply: false

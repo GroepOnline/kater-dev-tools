@@ -6,6 +6,7 @@ for specific pinned versions/flags rather than executed, since these files
 only run inside GitHub Actions.
 """
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -348,3 +349,53 @@ def test_gate_rejects_unknown_or_superseded_pr_heads(values: dict[str, str], all
     reject = _job_step(gate, "Reject inactive or superseded PR heads before dependency evidence")
     result = _run_shell(reject["run"], {"EVENT_NAME": "pull_request", **values})
     assert (result.returncode == 0) is allowed
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ("closed", "inactive"),
+        ("open", "true"),
+        ("", "error"),
+        ("unknown", "error"),
+    ],
+)
+def test_gate_only_treats_exact_closed_pr_state_as_inactive(
+    tmp_path: Path, state: str, expected: str
+) -> None:
+    gate = _ci_job("gate")
+    resolve = _job_step(gate, "Resolve live PR state")["run"]
+    mocked_curl = r"""
+curl() {
+  local output=''
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -o) output="$2"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  if [ -n "$output" ]; then
+    printf '%s' "$MOCK_BODY" > "$output"
+  fi
+  printf '%s' "$MOCK_STATUS"
+}
+"""
+    outputs = tmp_path / "outputs"
+    head = "a" * 40
+    body = json.dumps({"head": {"sha": head}, **({"state": state} if state else {})})
+    result = _run_shell(
+        mocked_curl + resolve,
+        {
+            "EVENT_NAME": "pull_request",
+            "REPO": "owner/repo",
+            "PR_NUMBER": "169",
+            "TRIGGERED_HEAD": head,
+            "GH_TOKEN": "fixture",
+            "MOCK_STATUS": "200",
+            "MOCK_BODY": body,
+            "GITHUB_OUTPUT": str(outputs),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    values = dict(line.split("=", 1) for line in outputs.read_text().splitlines())
+    assert values["admission"] == expected

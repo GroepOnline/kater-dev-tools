@@ -514,8 +514,10 @@ jobs:
             live_head="$(jq -r '.head.sha // empty' "$response")"
             if [[ -z "$state" || -z "$live_head" || -z "$TRIGGERED_HEAD" ]]; then
               admission='error'
-            elif [[ "$state" != 'open' ]]; then
+            elif [[ "$state" == 'closed' ]]; then
               admission='inactive'
+            elif [[ "$state" != 'open' ]]; then
+              admission='error'
             elif [[ "$live_head" != "$TRIGGERED_HEAD" ]]; then
               admission='superseded'
             else

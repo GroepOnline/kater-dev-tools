@@ -4,8 +4,7 @@
 language: en-US
 
 tone_instructions: |
-  kater-dev-tools is the operator MCP gateway for company-control. Focus on
-  secrets, profile isolation, and auth. Do not block on naming.
+  Be direct and do not block on naming.
 
 reviews:
   profile: chill
@@ -22,6 +21,12 @@ reviews:
     enabled: true
     drafts: false
   path_instructions:
+    - path: "**/*"
+      instructions: >-
+        kater-dev-tools is the operator MCP gateway for company-control. Focus
+        on secrets, profile isolation, and auth. Pay special attention to
+        company-control deployment scripts, service-key handling, and auth
+        bypasses.
     - path: "**/*.py"
       instructions: >-
         Gateway/adapters. Flag secret leakage in logs, profile bleed across

@@ -1,28 +1,53 @@
-# Exclude everything not needed for the image to keep the build context small
-# and prevent local state / secrets from leaking into image layers.
-.git
-.gitignore
-.github
-.agents
-.opencode
-.cursor
-.venv
-__pycache__
-*.pyc
-.pytest_cache
-.ruff_cache
-.mypy_cache
-
-# Local runtime state — never bake into an image.
-.kater
-.env
-.env.local
-
-# Docs / tests are not needed at runtime.
-docs/
-tests/
-*.md
+# Only the inputs consumed by the repository's root Dockerfile.
+# Repository tooling, prototype/studio dependencies and local operator state
+# are not part of the production image context.
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
 !README.md
-LICENSE
-CONTRIBUTING.md
-SECURITY.md
+!src
+!src/**
+!config
+!config/**
+!scripts
+!scripts/**
+
+# Local credentials, private keys, data and generated dependencies may also
+# appear below an allowed source directory; exclude them after the allowlist.
+**/.git
+**/.git/**
+**/.env
+**/.env.*
+**/*.env
+**/*.env.*
+**/broker-token
+**/.kater
+**/.kater/**
+**/.venv
+**/.venv/**
+**/__pycache__
+**/__pycache__/**
+**/*.pyc
+**/*.pyo
+**/.pytest_cache
+**/.pytest_cache/**
+**/.ruff_cache
+**/.ruff_cache/**
+**/.mypy_cache
+**/.mypy_cache/**
+**/node_modules
+**/node_modules/**
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.db
+**/*.db-*
+**/*.db3
+**/*.db3-*
+**/*.log

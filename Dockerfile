@@ -1,25 +1,31 @@
-FROM python:3.15-slim AS builder
+# Keep the builder venv and runtime interpreter on the same supported image.
+ARG PYTHON_IMAGE=python:3.14.4-slim@sha256:2ca02f32b4d9d893863367ce07ec1972819f476dd38d8612f2a9cb6a41cbb727
+FROM ${PYTHON_IMAGE} AS builder
 
 ENV UV_LINK_MODE=copy
 ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 
-COPY --from=ghcr.io/astral-sh/uv:0.7.8 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /usr/local/bin/uv
 
 # Install dependencies first (cached unless pyproject/lock change), then add
 # source so a code edit does not invalidate the dependency layer.
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --no-dev --no-install-project
+RUN uv sync --frozen --no-dev --no-install-project
 
 COPY src ./src
-RUN uv sync --no-dev
+RUN uv sync --frozen --no-dev
 
 # ── runtime ───────────────────────────────────────────────────────
-FROM python:3.15-slim
+FROM ${PYTHON_IMAGE}
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PATH="/app/.venv/bin:$PATH"
+# The Vault entrypoint uses uv run; the image venv is already complete.
+# Runtime root is read-only, so do not sync or write cache under the home dir.
+ENV UV_NO_SYNC=1
+ENV UV_CACHE_DIR=/tmp/uv-cache
 ENV KATER_PUBLIC=1
 ENV KATER_AUTH_MODE=oauth
 ENV KATER_RATE_LIMIT=60
